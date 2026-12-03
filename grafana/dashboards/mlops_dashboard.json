@@ -1,0 +1,58 @@
+{
+  "title": "CIFAR-10 MLOps Pipeline",
+  "uid": "cifar10-mlops",
+  "refresh": "30s",
+  "time": { "from": "now-12h", "to": "now" },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Training batches received",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 4 },
+      "targets": [
+        { "refId": "A", "rawQueryText": "SELECT COUNT(*) AS batches FROM data_quality_metrics WHERE batch_id LIKE 'train_%'" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Current production version",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 4 },
+      "options": { "reduceOptions": { "fields": "/.*/" } },
+      "targets": [
+        { "refId": "A", "rawQueryText": "SELECT production_version FROM pipeline_runs WHERE status = 'SUCCESS' ORDER BY id DESC LIMIT 1" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Data quality per training batch",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "refId": "A", "timeColumns": ["time"], "rawQueryText": "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', processed_at) AS time, valid_images, invalid_images, duplicate_images FROM data_quality_metrics WHERE batch_id LIKE 'train_%' ORDER BY processed_at" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Validation accuracy: candidate vs production",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "refId": "A", "timeColumns": ["time"], "rawQueryText": "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', evaluated_at) AS time, accuracy AS candidate FROM model_evaluations WHERE evaluation_type = 'candidate_validation' ORDER BY evaluated_at" },
+        { "refId": "B", "timeColumns": ["time"], "rawQueryText": "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', evaluated_at) AS time, accuracy AS production FROM model_evaluations WHERE evaluation_type = 'production_validation' ORDER BY evaluated_at" }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Pipeline run history",
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 8 },
+      "targets": [
+        { "refId": "A", "rawQueryText": "SELECT id, started_at, status, production_version, candidate_version, promotion_decision, duration_seconds, error_message FROM pipeline_runs ORDER BY id DESC" }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Model evaluations",
+      "gridPos": { "x": 0, "y": 20, "w": 24, "h": 8 },
+      "targets": [
+        { "refId": "A", "rawQueryText": "SELECT pipeline_run_id, model_version, evaluation_type, accuracy, macro_precision, macro_recall, macro_f1, evaluated_at FROM model_evaluations ORDER BY id DESC" }
+      ]
+    }
+  ]
+}

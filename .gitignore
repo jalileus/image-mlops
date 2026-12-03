@@ -1,0 +1,18 @@
+# данные (скачиваются заново через download_data.py)
+data/
+
+# история запусков и модели
+*.db
+mlruns/
+models/
+reports/
+logs/*
+
+# секреты
+.env
+
+# python
+__pycache__/
+*.pyc
+
+!logs/.gitkeep

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+datasources:
+  - name: MLOps Quality DB
+    type: frser-sqlite-datasource
+    uid: mlops-quality
+    access: proxy
+    isDefault: true
+    editable: false
+    jsonData:
+      path: /opt/project/mlops_quality.db

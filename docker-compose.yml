@@ -1,0 +1,132 @@
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+  AIRFLOW__WEBSERVER__WORKERS: "2"
+  OMP_NUM_THREADS: "4"
+  AIRFLOW__SCHEDULER__SCHEDULER_ZOMBIE_TASK_THRESHOLD: "900"
+  PYTHONUNBUFFERED: "1"
+  GIT_PYTHON_REFRESH: "quiet"
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: docker/airflow/Dockerfile
+  image: image-mlops-airflow:latest
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment:
+    <<: *airflow-env
+  volumes:
+    - ./:/opt/project
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER}"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    command: version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    environment:
+      <<: *airflow-env
+      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: "300"
+      AIRFLOW__WEBSERVER__WORKERS: "1"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  mlflow:
+    image: image-mlops-airflow:latest
+    user: "${AIRFLOW_UID:-50000}:0"
+    working_dir: /opt/project
+    entrypoint: ["/opt/ml-venv/bin/mlflow"]
+    command:
+      - ui
+      - --backend-store-uri
+      - sqlite:////opt/project/mlflow.db
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --workers
+      - "1"
+    volumes:
+      - ./:/opt/project
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_INSTALL_PLUGINS: frser-sqlite-datasource
+    volumes:
+      - ./:/opt/project:ro
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+  api:
+    image: image-mlops-airflow:latest
+    user: "${AIRFLOW_UID:-50000}:0"
+    working_dir: /opt/project
+    environment:
+      PYTHONPATH: /opt/project/src
+      OMP_NUM_THREADS: "2"
+    entrypoint: ["/opt/ml-venv/bin/uvicorn"]
+    command: ["api:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - ./:/opt/project
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+volumes:
+  postgres-db:
+  grafana-data:
